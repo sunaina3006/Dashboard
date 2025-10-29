@@ -1,0 +1,36 @@
+/* put this file at: ./assets/style.css  */
+:root {
+    --bg: #0f1115;
+    --panel: #151922;
+    --text: #e6e6eb;
+    --muted: #a4a7b3;
+    --accent: #3b82f6;
+    --border: #222634;
+    --card: #1a1f2b;
+  }
+  
+  html, body, .page { background: var(--bg) !important; color: var(--text); }
+  .h3, .h4 { margin: 12px 0; color: var(--text); }
+  
+  .grid { display: flex; gap: 16px; }
+  .col { flex: 1; }
+  .col-1 { flex: 1; }
+  .col-3 { flex: 3; }
+  
+  .video { width: 100%; height: 380px; background: #111; border-radius: 12px; }
+  
+  .row { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+  .hint { opacity: .7; }
+  
+  .btn { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
+  .btn.primary { background: var(--accent); color: white; border: none; }
+  .input, .dropdown { width: 100%; margin-top: 6px; }
+  
+  .card { background: var(--card) !important; border-radius: 12px; border: 1px solid var(--border); }
+  .kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 12px; }
+  .kpi-title { font-size: 12px; color: var(--muted); }
+  .kpi-value { font-size: 22px; font-weight: 700; }
+  .kpi-sub   { font-size: 12px; color: var(--muted); }
+  
+  .time { margin-top: 6px; opacity: .8; }
+  

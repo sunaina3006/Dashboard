@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-import os, io, math
+import os, math
 from datetime import timedelta
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-from dash import Dash, html, dcc, Input, Output, State, Patch, clientside_callback, no_update
+from dash import Dash, html, dcc, Input, Output, State, clientside_callback, no_update
+from dash.exceptions import PreventUpdate
 
+# ---------------- PATHS ----------------
 BASE_DIR = os.path.dirname(__file__)
 DATA_DIR  = os.path.join(BASE_DIR, "data")
 VIDEO_SRC = "/assets/runner_output_single_h264.mp4"  # Dash serves ./assets automatically
@@ -19,10 +21,18 @@ FILES = {
     "events":  "contact_events.csv",
 }
 
+# -------------- LOAD DATA --------------
 def safe_read_csv(path, **kw):
-    if not os.path.exists(path): return pd.DataFrame()
-    try: return pd.read_csv(path, **kw)
-    except Exception: return pd.DataFrame()
+    if not os.path.exists(path):
+        print(f"[load] missing: {path}", flush=True)
+        return pd.DataFrame()
+    try:
+        df = pd.read_csv(path, **kw)
+        print(f"[load] {os.path.basename(path)} -> {df.shape}", flush=True)
+        return df
+    except Exception as ex:
+        print(f"[load] failed {path}: {ex}", flush=True)
+        return pd.DataFrame()
 
 def load_data():
     df_frames  = safe_read_csv(os.path.join(DATA_DIR, FILES["frames"]))
@@ -30,6 +40,7 @@ def load_data():
     df_summary = safe_read_csv(os.path.join(DATA_DIR, FILES["summary"]))
     df_events  = safe_read_csv(os.path.join(DATA_DIR, FILES["events"]))
 
+    # normalize names
     df_frames = df_frames.rename(columns={
         "time":"time_s","time_sec":"time_s",
         "knee_flexion":"knee_flexion_deg",
@@ -62,7 +73,7 @@ def load_data():
         if c not in df_events.columns: df_events[c] = np.nan
     if "note" not in df_events.columns: df_events["note"] = ""
 
-    # numeric
+    # numeric coercion
     for df, cols in [(df_frames,["time_s","knee_flexion_deg","pelvic_drop_deg","foot_strike_angle_deg"]),
                      (df_steps, ["time_s","cadence_spm","stride_length_m"]),
                      (df_events,["time_s"])]:
@@ -81,36 +92,19 @@ def load_data():
 
 FRAMES, STEPS, SUMMARY, EVENTS, DURATION = load_data()
 
+# -------------- HELPERS --------------
 def sec_to_mmss(sec):
     if not isinstance(sec,(int,float)) or math.isnan(sec): return "00:00"
-    m, s = divmod(max(0,int(sec)), 60);  return f"{m:02d}:{s:02d}"
+    m, s = divmod(max(0,int(sec)), 60)
+    return f"{m:02d}:{s:02d}"
 
-def classify_foot(angle):
-    if pd.isna(angle): return "Unknown"
-    if angle <= 5: return "Forefoot"
-    if angle <=15: return "Midfoot"
-    return "Heel"
-
-COLOR = {
-    "foot_irregularity":"#e11d48",
-    "knee_irregularity":"#16a34a",
-    "pelvic_irregularity":"#f59e0b",
-    "note":"#6b7280",
-}
-EVENT_NAME = {
-    "foot_irregularity":"Irregular foot strike",
-    "knee_irregularity":"Irregular knee flexion",
-    "pelvic_irregularity":"Imbalanced (pelvic drop)",
-    "note":"Note",
-}
+def _series(df, col):
+    return df[col] if (not df.empty and col in df.columns) else []
 
 def spark(x, y, title):
-    if x is None or y is None or len(x)==0 or len(y)==0:
-        fig = go.Figure();  fig.update_layout(height=90, margin=dict(l=2,r=2,t=18,b=2),
-                                              xaxis=dict(visible=False), yaxis=dict(visible=False),
-                                              showlegend=False, title=title)
-        return fig
-    fig = go.Figure(go.Scatter(x=x, y=y, mode="lines"))
+    fig = go.Figure()
+    if isinstance(x, (list, np.ndarray, pd.Series)) and isinstance(y, (list, np.ndarray, pd.Series)) and len(x) and len(y):
+        fig.add_trace(go.Scatter(x=x, y=y, mode="lines"))
     fig.update_layout(height=90, margin=dict(l=2,r=2,t=18,b=2),
                       xaxis=dict(visible=False), yaxis=dict(visible=False),
                       showlegend=False, title=title)
@@ -124,17 +118,16 @@ def timeline_fig(t_now, events_df):
     if not STEPS.empty and "stride_length_m" in STEPS:
         fig.add_trace(go.Scatter(x=STEPS["time_s"], y=STEPS["stride_length_m"],
                                  mode="lines+markers", name="Stride Length (m)", yaxis="y2"))
-    if not events_df.empty:
+    if events_df is not None and not events_df.empty and "time_s" in events_df:
         for _, r in events_df.iterrows():
-            fig.add_vline(x=float(r["time_s"]),
-                          line_color=COLOR.get(str(r.get("event_type","note")), "#6b7280"),
-                          line_width=2, opacity=0.9)
-    fig.add_vline(x=float(t_now or 0.0), line_color="#2563eb", line_width=4, opacity=0.7)
+            fig.add_vline(x=float(r["time_s"]), line_color="#888", line_width=2, opacity=0.9)
 
     xmax = 0.0
     if "time_s" in STEPS:  xmax = max(xmax, float(STEPS["time_s"].max()))
     if "time_s" in FRAMES: xmax = max(xmax, float(FRAMES["time_s"].max()))
     xmax = max(xmax, DURATION)
+    fig.add_vline(x=float(t_now or 0.0), line_color="#3b82f6", line_width=4, opacity=0.7)
+
     fig.update_layout(margin=dict(l=10,r=10,t=10,b=30), height=280,
                       legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
                       xaxis=dict(title="Time (s)", range=[0, (xmax or 1.0)+0.5]),
@@ -142,72 +135,71 @@ def timeline_fig(t_now, events_df):
                       yaxis2=dict(title="Stride Length (m)", overlaying="y", side="right"))
     return fig
 
-# ============== DASH APP ==============
+# ============ DASH APP ============
 app = Dash(__name__)
 app.title = "Run Analysis"
 
-# Stores
 app.layout = html.Div([
     dcc.Store(id="events-store", data=EVENTS.to_dict("records")),
-    dcc.Store(id="current-time", data=0.0),        # updated from <video> in the browser
-    dcc.Interval(id="poll-video", interval=250, n_intervals=0),  # 4 Hz poll
+    dcc.Store(id="current-time", data=0.0),
 
-    html.H3("Run Analysis  ", style={"margin":"16px 0"}),
+    dcc.Interval(id="poll-video", interval=250, n_intervals=0),
+
+    html.H3("Run Analysis", className="h3"),
+
     dcc.Slider(0, max(1.0, DURATION), value=0.0, step=0.04, id="time-slider"),
 
     html.Div([
         html.Div([
-            html.Video(id="video", src=VIDEO_SRC, controls=True,
-                       style={"width":"100%","height":"380px","background":"#111"}),
+            html.Video(id="video", src=VIDEO_SRC, controls=True, className="video"),
             html.Div([
-                html.Button("⏪ -10s", id="back10", n_clicks=0),
-                html.Div("Use the video controls to play/pause. Drag the slider or use ±10s.", 
-                         style={"display":"inline-block","margin":"0 12px", "opacity":0.7}),
-                html.Button("+10s ⏩", id="fwd10", n_clicks=0),
-            ], style={"display":"flex","alignItems":"center","gap":"12px","marginTop":"8px"}),
+                html.Button("⏪ -10s", id="back10", n_clicks=0, className="btn"),
+                html.Div("Use the video controls to play/pause. Drag the slider or use ±10s.",
+                         className="hint"),
+                html.Button("+10s ⏩", id="fwd10", n_clicks=0, className="btn"),
+            ], className="row"),
             html.Div(["Time: ", html.Span(id="time-readout", children="00:00")],
-                     style={"marginTop":"6px","opacity":0.8})
-        ], style={"flex":"3"}),
+                     className="time")
+        ], className="col col-3"),
 
         html.Div([
-            html.H4("Parameters"),
-            dcc.Graph(id="knee-spark", config={"displayModeBar": False}),
-            dcc.Graph(id="pelvic-spark", config={"displayModeBar": False}),
-            dcc.Graph(id="foot-spark", config={"displayModeBar": False}),
-        ], style={"flex":"1","marginLeft":"16px"})
-    ], style={"display":"flex","gap":"16px","marginTop":"12px"}),
+            html.H4("Parameters", className="h4"),
+            dcc.Graph(id="knee-spark", config={"displayModeBar": False}, className="card"),
+            dcc.Graph(id="pelvic-spark", config={"displayModeBar": False}, className="card"),
+            dcc.Graph(id="foot-spark", config={"displayModeBar": False}, className="card"),
+        ], className="col col-1")
+    ], className="grid"),
 
-    html.H4("Timeline"),
-    dcc.Graph(id="timeline", config={"displayModeBar": True}),
+    html.H4("Timeline", className="h4"),
+    dcc.Graph(id="timeline", config={"displayModeBar": True}, className="card"),
 
     html.Div([
         html.Div([
-            html.H4("Add Event"),
+            html.H4("Add Event", className="h4"),
             dcc.Dropdown(
                 id="ev-type",
-                options=[
-                    {"label":"knee_irregularity","value":"knee_irregularity"},
-                    {"label":"pelvic_irregularity","value":"pelvic_irregularity"},
-                    {"label":"foot_irregularity","value":"foot_irregularity"},
-                    {"label":"note","value":"note"},
-                ],
-                value="note"
+                options=[{"label":x,"value":x} for x in
+                         ["knee_irregularity","pelvic_irregularity","foot_irregularity","note"]],
+                value="note", className="dropdown"
             ),
-            dcc.Input(id="ev-note", type="text", placeholder="Note (optional)", style={"width":"100%","marginTop":"6px"}),
-            html.Button("Add Event at Current Time", id="add-ev", n_clicks=0, style={"marginTop":"8px"}),
-        ], style={"flex":"1"}),
+            dcc.Input(id="ev-note", type="text", placeholder="Note (optional)", className="input"),
+            html.Button("Add Event at Current Time", id="add-ev", n_clicks=0, className="btn primary"),
+        ], className="col"),
 
         html.Div([
-            html.H4("Key Events"),
-            dcc.Loading(dcc.Graph(id="events-table", config={"displayModeBar": False}))
-        ], style={"flex":"1","marginLeft":"16px"}),
-    ], style={"display":"flex","gap":"16px","marginTop":"12px"}),
+            html.H4("Key Events", className="h4"),
+            dcc.Loading(dcc.Graph(id="events-table", config={"displayModeBar": False}, className="card"))
+        ], className="col")
+    ], className="grid"),
 
-    html.Div(id="summary-cards", style={"display":"grid","gridTemplateColumns":"repeat(5,1fr)","gap":"12px","marginTop":"12px"})
-], style={"padding":"12px 16px"})
+    html.Div(id="summary-cards", className="kpi-grid"),
 
-# ---------------- Clientside JS ----------------
-# 1) Poll video.currentTime -> current-time store
+    # dummy outputs to avoid duplicate-output errors
+    html.Div(id="noop-1", style={"display":"none"}),
+    html.Div(id="noop-2", style={"display":"none"}),
+], className="page")
+
+# -------- clientside: poll <video> -> current time store
 clientside_callback(
     """
     function(n, prev) {
@@ -221,61 +213,56 @@ clientside_callback(
     State("current-time","data"),
 )
 
-# 2) Keep slider synced to current-time (but allow user drag)
-@app.callback(
-    Output("time-slider","value"),
-    Input("current-time","data"),
-    State("time-slider","value"),
-    prevent_initial_call=False
-)
-def sync_slider(t_now, slider_val):
-    # Only move slider when we are near its current value (user not dragging far)
-    if t_now is None: return no_update
-    if slider_val is None or abs((t_now or 0) - (slider_val or 0)) < 1.0:
-        return float(t_now)
-    return no_update
-
-# 3) When slider changes (user drag), seek the video in the browser
+# clientside: slider -> set video currentTime (no readout here)
 clientside_callback(
     """
     function(t) {
       const v = document.getElementById('video');
-      if (!v) { return; }
+      if (!v) { return ""; }
       try { v.currentTime = t || 0.0; } catch(e) {}
-      return;
+      return "";
     }
     """,
-    Output("poll-video","disabled"),   # dummy output
+    Output("noop-1","children"),   # dummy output
     Input("time-slider","value"),
 )
 
-# 4) Buttons ±10s -> seek video
+# clientside: buttons adjust video time (writes to dummy)
 clientside_callback(
     """
     function(n1, n2) {
       const v = document.getElementById('video');
-      if (!v) return;
-      const backClicks = n1 || 0, fwdClicks = n2 || 0;
-      // dash passes all inputs every time; compute net delta since load:
-      // We cannot track previous values easily here, so just read currentTime and add/sub.
-      // Buttons trigger separately, so only one will increment at a time.
-      if (window._lastBack !== backClicks) {
-        window._lastBack = backClicks;
+      if (!v) return "";
+      if (window._lastBack !== n1) {
+        window._lastBack = n1;
         v.currentTime = Math.max(0, (v.currentTime||0) - 10.0);
       }
-      if (window._lastFwd !== fwdClicks) {
-        window._lastFwd = fwdClicks;
+      if (window._lastFwd !== n2) {
+        window._lastFwd = n2;
         v.currentTime = (v.currentTime||0) + 10.0;
       }
-      return;
+      return "";
     }
     """,
-    Output("time-readout","children"),   # dummy (readout is updated elsewhere)
+    Output("noop-2","children"),   # dummy output
     Input("back10","n_clicks"),
     Input("fwd10","n_clicks"),
 )
 
-# 5) KPIs, sparklines, timeline, events table, time readout
+# server: keep slider near video time (no duplication)
+@app.callback(
+    Output("time-slider","value"),
+    Input("current-time","data"),
+    State("time-slider","value"),
+)
+def sync_slider(t_now, slider_val):
+    if t_now is None:
+        return no_update
+    if slider_val is None or abs((t_now or 0) - (slider_val or 0)) < 1.0:
+        return float(t_now)
+    return no_update
+
+# server: main render + time readout
 @app.callback(
     Output("knee-spark","figure"),
     Output("pelvic-spark","figure"),
@@ -285,31 +272,24 @@ clientside_callback(
     Output("time-readout","children"),
     Input("current-time","data"),
     Input("events-store","data"),
-    prevent_initial_call=False
 )
 def update_all(t_now, events_records):
     t = float(t_now or 0.0)
     events_df = pd.DataFrame(events_records or [], columns=["time_s","event_type","note"])
 
-    # nearest frame row
-    row = pd.Series(dtype=float)
-    if not FRAMES.empty and "time_s" in FRAMES:
-        idx = (FRAMES["time_s"] - t).abs().idxmin()
-        row = FRAMES.loc[idx]
-
-    # KPIs (unused text here—sparklines convey the trend)
-    x = FRAMES["time_s"] if "time_s" in FRAMES else []
-    knee_fig   = spark(x, FRAMES.get("knee_flexion_deg", []), "Knee Flexion")
-    pelvic_fig = spark(x, FRAMES.get("pelvic_drop_deg", []), "Pelvic Drop")
-    foot_fig   = spark(x, FRAMES.get("foot_strike_angle_deg", []), "Foot Strike Angle")
-
+    x = _series(FRAMES, "time_s")
+    knee_fig   = spark(x, _series(FRAMES, "knee_flexion_deg"),    "Knee Flexion")
+    pelvic_fig = spark(x, _series(FRAMES, "pelvic_drop_deg"),     "Pelvic Drop")
+    foot_fig   = spark(x, _series(FRAMES, "foot_strike_angle_deg"), "Foot Strike Angle")
     tl = timeline_fig(t, events_df)
 
-    # events table as heatmap-like table for simplicity
     if not events_df.empty:
         disp = events_df.copy()
         disp["When"]  = disp["time_s"].map(lambda s: sec_to_mmss(float(s)))
-        disp["Event"] = disp["event_type"].map(lambda e: EVENT_NAME.get(str(e),"Note"))
+        disp["Event"] = disp["event_type"].map(lambda e: {"knee_irregularity":"Irregular knee flexion",
+                                                          "pelvic_irregularity":"Imbalanced (pelvic drop)",
+                                                          "foot_irregularity":"Irregular foot strike",
+                                                          "note":"Note"}.get(str(e),"Note"))
         disp = disp[["When","Event","note","time_s"]].sort_values("time_s")
         table = go.Figure(data=[go.Table(
             header=dict(values=["When","Event","Note","time_s"]),
@@ -323,7 +303,6 @@ def update_all(t_now, events_records):
 
     return knee_fig, pelvic_fig, foot_fig, tl, table, sec_to_mmss(t)
 
-# 6) Add event at current time
 @app.callback(
     Output("events-store","data", allow_duplicate=True),
     Input("add-ev","n_clicks"),
@@ -334,39 +313,38 @@ def update_all(t_now, events_records):
     prevent_initial_call=True
 )
 def add_event(n, typ, note, t_now, records):
-    if not n: raise dash.exceptions.PreventUpdate
+    if not n:
+        raise PreventUpdate
     recs = list(records or [])
     recs.append({"time_s": float(t_now or 0.0), "event_type": typ or "note", "note": note or ""})
     recs = sorted(recs, key=lambda r: r["time_s"])
     return recs
 
-# 7) Summary cards (static from SUMMARY)
 @app.callback(
     Output("summary-cards","children"),
-    Input("current-time","data"),  # just to render once
-    prevent_initial_call=False
+    Input("current-time","data"),
 )
 def render_summary(_):
     def avg(col, unit=""):
         if SUMMARY.empty or col not in SUMMARY: return "–"
         v = SUMMARY[col].iloc[0]
         return "–" if pd.isna(v) else f"{float(v):.2f}{unit}"
-    cards = []
     items = [
-        ("Average Cadence",         avg("avg_cadence_spm"),            "steps/min"),
-        ("Average Pelvic Drop",     avg("avg_pelvic_drop_deg","°"),    ""),
-        ("Average Foot Strike",     avg("avg_foot_strike_angle_deg","°"), ""),
-        ("Average Stride Length",   avg("avg_stride_length_m"," m"),   ""),
-        ("Average Knee Flexion",    avg("avg_knee_flexion_deg","°"),   ""),
+        ("Average Cadence",       avg("avg_cadence_spm"),              "steps/min"),
+        ("Average Pelvic Drop",   avg("avg_pelvic_drop_deg","°"),      ""),
+        ("Average Foot Strike",   avg("avg_foot_strike_angle_deg","°"),""),
+        ("Average Stride Length", avg("avg_stride_length_m"," m"),     ""),
+        ("Average Knee Flexion",  avg("avg_knee_flexion_deg","°"),     ""),
     ]
+    cards = []
     for title, big, sub in items:
         cards.append(html.Div([
-            html.Div(title, style={"fontSize":"12px","opacity":0.7}),
-            html.Div(big,   style={"fontSize":"22px","fontWeight":"600"}),
-            html.Div(sub,   style={"fontSize":"12px","opacity":0.7}),
-        ], style={"border":"1px solid #e5e7eb","borderRadius":"12px","padding":"12px","textAlign":"center"}))
+            html.Div(title, className="kpi-title"),
+            html.Div(big,   className="kpi-value"),
+            html.Div(sub,   className="kpi-sub"),
+        ], className="card"))
     return cards
 
 if __name__ == "__main__":
-    from dash import dash  # just to avoid NameError on PreventUpdate
+    print("Starting Dash on http://127.0.0.1:8050 …")
     app.run(debug=True, port=8050)
