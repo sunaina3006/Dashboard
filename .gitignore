@@ -1,8 +1,23 @@
-*.mp4
-*.mov
-*.avi
+cat > .gitignore <<'EOF'
+
+__pycache__/
+*.pyc
+
+.venv/
+.venv*/
+.gradionew/
+.env
+
+.DS_Store
+.vscode/
+.idea/
+
+*.log
+
 data/
 *.mp4
 *.mov
 *.avi
-data/
+
+node_modules/
+EOF
