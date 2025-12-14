@@ -1,36 +1,53 @@
-/* put this file at: ./assets/style.css  */
-:root {
-    --bg: #0f1115;
-    --panel: #151922;
-    --text: #e6e6eb;
-    --muted: #a4a7b3;
-    --accent: #3b82f6;
-    --border: #222634;
-    --card: #1a1f2b;
+/* Compact, light, clean. Timeline is HTML, not a graph. */
+:root{
+    --bg:#ffffff; --text:#1d2433; --muted:#667085;
+    --accent:#3b82f6; --border:#e5e7eb; --card:#ffffff; --shadow: rgba(17,24,39,.06);
   }
   
-  html, body, .page { background: var(--bg) !important; color: var(--text); }
-  .h3, .h4 { margin: 12px 0; color: var(--text); }
+  html,body,.page{ background:var(--bg)!important; color:var(--text); }
+  .page{ max-width:1100px; margin:0 auto; padding:16px; }
+  .h3,.h4{ margin:12px 0; }
   
-  .grid { display: flex; gap: 16px; }
-  .col { flex: 1; }
-  .col-1 { flex: 1; }
-  .col-3 { flex: 3; }
+  .grid{ display:flex; gap:16px; align-items:flex-start; }
+  .col{ flex:1; min-width:0; }
+  .col-1{ flex:1; }
+  .col-3{ flex:2; }
   
-  .video { width: 100%; height: 380px; background: #111; border-radius: 12px; }
+  .video{ width:100%; height:420px; background:#111; border-radius:12px; }
   
-  .row { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
-  .hint { opacity: .7; }
+  .row{ display:flex; align-items:center; gap:12px; margin-top:8px; }
+  .hint{ color:var(--muted); font-size:13px; }
   
-  .btn { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
-  .btn.primary { background: var(--accent); color: white; border: none; }
-  .input, .dropdown { width: 100%; margin-top: 6px; }
+  .btn{ padding:8px 12px; border-radius:10px; border:1px solid var(--border);
+        background:#fafafa; color:var(--text); font-size:13px; box-shadow:0 1px 2px var(--shadow); }
+  .btn.primary{ background:var(--accent); color:#fff; border:none; }
+  .input,.dropdown{ width:100%; margin-top:6px; }
   
-  .card { background: var(--card) !important; border-radius: 12px; border: 1px solid var(--border); }
-  .kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 12px; }
-  .kpi-title { font-size: 12px; color: var(--muted); }
-  .kpi-value { font-size: 22px; font-weight: 700; }
-  .kpi-sub   { font-size: 12px; color: var(--muted); }
+  .card{ background:var(--card)!important; border-radius:12px; border:1px solid var(--border); }
   
-  .time { margin-top: 6px; opacity: .8; }
+  /* KPI row */
+  .kpi-grid{ display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin-top:12px; }
+  .kpi-title{ font-size:12px; color:var(--muted); }
+  .kpi-value{ font-size:20px; font-weight:700; }
+  .kpi-sub{ font-size:12px; color:var(--muted); }
+  .time{ margin-top:6px; color:var(--muted); }
   
+  /* Plot spacing / make titles visible */
+  .js-plotly-plot, .dash-graph{ padding:6px; }
+  
+  /* HTML Timeline */
+  .timeline{ padding:10px 12px; }
+  .tl-wrapper{ position:relative; height:36px; }
+  .tl-track{
+    position:absolute; left:0; right:0; top:50%; height:6px; transform:translateY(-50%);
+    background:var(--border); border-radius:999px;
+  }
+  .tl-cursor{
+    position:absolute; top:50%; transform:translate(-50%,-50%);
+    width:2px; height:18px; background:var(--accent); box-shadow:0 0 0 2px rgba(59,130,246,.15);
+  }
+  .tl-ticks{ position:absolute; left:0; right:0; top:0; height:100%; }
+  .tl-tick{
+    position:absolute; top:50%; transform:translate(-50%,-50%);
+    width:2px; height:10px; background:#94a3b8;
+  }
